@@ -22,7 +22,8 @@ Hermes agent loop ──chat.completions.create()──► transport.py ──JS
 ```
 
 * The sidecar runs Cursor's official Python SDK (`cursor-sdk`, which bundles Cursor's node bridge) in
-  a private venv at `<plugin>/.venv` (`python_runtime: external`), so nothing is installed into
+  a private venv at `$HERMES_HOME/plugin-data/cursor-subscription-directsdk/.venv` of the Hermes
+  root profile (`python_runtime: external`), so nothing is installed into
   Hermes' own environment.
 * Each Hermes conversation maps to one Cursor **local agent** with every Cursor built-in tool switched
   off (`tools=["mcp"]`: no shell, no file reads or edits, no search). Hermes' tools are registered as
@@ -148,7 +149,8 @@ hermes chat --provider cursor-subscription-directsdk -m cursor-auto -q 'Reply wi
 * **Processes:** one long-lived sidecar per Hermes profile in use by a Hermes process (`.venv`
   python running `sidecar/worker.py`), which starts Cursor's bundled node bridge listening on
   loopback. Both exit with Hermes. The sign-in runs the same bundled node once.
-* **Files:** the venv at `<plugin>/.venv`; a model cache and an empty Cursor agent workspace under
+* **Files:** the venv at `plugin-data/cursor-subscription-directsdk/.venv` under the Hermes root
+  home; a model cache and an empty Cursor agent workspace under
   `$HERMES_HOME/cache/cursor-subscription-directsdk/` of the active profile (a multi-profile gateway
   keeps each profile's agent state apart). Cursor's SDK keeps local agent transcripts
   for live conversations; the plugin deletes each agent when its conversation closes (set

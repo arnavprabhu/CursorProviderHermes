@@ -313,5 +313,54 @@ class WorkerOptionsTests(unittest.TestCase):
         self.assertEqual(list(wire["local"]["customTools"]), ["terminal"])
 
 
+class SnapshotVenvTests(unittest.TestCase):
+    """Hermes 1.0 imports provider plugins from a frozen copy that leaves out .venv."""
+
+    def _load_runtime_from(self, folder):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cursor_runtime_snapshot", folder / "cursor_runtime.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_venv_is_in_plugin_data_not_in_the_plugin_copy(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            snapshot = Path(tmp) / "runtime" / "provider-plugins" / "owned-x" / "mod" / ROOT.name
+            snapshot.mkdir(parents=True)
+            shutil.copy(ROOT / "cursor_runtime.py", snapshot / "cursor_runtime.py")
+            saved = os.environ.get("HERMES_HOME")
+            os.environ["HERMES_HOME"] = str(home)
+            try:
+                module = self._load_runtime_from(snapshot)
+            finally:
+                if saved is None:
+                    os.environ.pop("HERMES_HOME", None)
+                else:
+                    os.environ["HERMES_HOME"] = saved
+        self.assertEqual(module.VENV_DIR, home / "plugin-data" / module.PROVIDER / ".venv")
+        self.assertEqual(module.venv_python(), module.VENV_DIR / "bin" / "python")
+
+    def test_launcher_uses_the_passed_python_and_does_not_forward_it(self):
+        import shutil
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "bin").mkdir()
+            launcher = Path(tmp) / "bin" / "cursor-sidecar"
+            shutil.copy(ROOT / "bin" / "cursor-sidecar", launcher)
+            fake = Path(tmp) / "elsewhere" / "python"
+            fake.parent.mkdir()
+            fake.write_text(f"#!{sys.executable}\nimport json, os, sys\n"
+                            "print(json.dumps([dict(os.environ), sys.argv[1:]]))\n")
+            fake.chmod(0o755)
+            env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/home/u",
+                   "CURSOR_SUBSCRIPTION_PYTHON": str(fake)}
+            out = subprocess.run(["/bin/sh", str(launcher)], env=env, capture_output=True,
+                                 text=True, check=True).stdout
+        child, _ = json.loads(out)
+        self.assertNotIn("CURSOR_SUBSCRIPTION_PYTHON", child)
+
+
 if __name__ == "__main__":
     unittest.main()

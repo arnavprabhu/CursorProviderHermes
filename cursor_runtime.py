@@ -1,7 +1,7 @@
 """Paths, runtime install and browser sign-in for the Cursor SDK this plugin drives.
 
 The Cursor SDK (``cursor-sdk`` on PyPI, which bundles Cursor's own node bridge) lives in a private
-venv at ``<plugin>/.venv`` (``python_runtime: external``) so it never touches Hermes' own
+venv at ``<hermes root>/plugin-data/cursor-subscription-directsdk/.venv`` (``python_runtime: external``) so it never touches Hermes' own
 environment. It is installed from PyPI with ``--require-hashes`` against ``sidecar/requirements.lock``.
 
 Credentials come only through Hermes: the runtime API key is whatever Hermes resolves for this
@@ -24,7 +24,26 @@ DISPLAY_NAME = "Cursor Subscription (DirectSDK)"
 BASE_URL = "https://api.cursor.com"
 
 PLUGIN_DIR = Path(__file__).resolve().parent
-VENV_DIR = PLUGIN_DIR / ".venv"
+
+
+def _hermes_root() -> Path:
+    """The Hermes root home (the default profile), so one runtime serves every profile."""
+    try:
+        from hermes_constants import get_default_hermes_root
+        return Path(get_default_hermes_root())
+    except Exception:  # noqa: BLE001 - older Hermes without the helper
+        pass
+    try:
+        from hermes_constants import get_hermes_home
+        return Path(get_hermes_home())
+    except Exception:  # noqa: BLE001 - standalone use (tests, cursor_setup.py)
+        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+
+
+# Runtime data stays out of the plugin folder (Hermes plugin guide, "Store durable state"):
+# Hermes 1.0 imports provider plugins from a frozen copy that leaves out .venv, and
+# `hermes plugins update` / `remove` replace the plugin folder.
+VENV_DIR = _hermes_root() / "plugin-data" / PROVIDER / ".venv"
 LAUNCHER = PLUGIN_DIR / "bin" / "cursor-sidecar"
 WORKER = PLUGIN_DIR / "sidecar" / "worker.py"
 AUTH_HELPER = PLUGIN_DIR / "sidecar" / "cursor_login.mjs"

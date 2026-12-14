@@ -4,7 +4,9 @@
 # sidecar or Cursor's node bridge. ALLOW mirrors CHILD_ENV_ALLOWLIST in cursor_runtime.py (checked
 # by tests/test_offline.py).
 DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-PY="$DIR/.venv/bin/python"
+# The plugin passes its venv python: Hermes can run the plugin from a copy without .venv.
+# The launcher reads CURSOR_SUBSCRIPTION_PYTHON only for itself; it is not in ALLOW.
+PY="${CURSOR_SUBSCRIPTION_PYTHON:-$DIR/.venv/bin/python}"
 if [ ! -x "$PY" ]; then
   echo "cursor-subscription-directsdk: Cursor SDK runtime not installed. Run: hermes auth add cursor-subscription-directsdk" >&2
   exit 3
