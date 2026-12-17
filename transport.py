@@ -634,6 +634,33 @@ class Client:
         sidecar.notify("cancel" if cancel else "close", session=conv.sid)
 
 
+class AsyncClient:
+    """Thread-backed async view of :class:`Client` for Hermes' async auxiliary calls
+    (``vision_analyze``, compression, titles), which ``await client.chat.completions.create``.
+    Hermes picks it up via ``HERMES_ASYNC_CLIENT`` (checked before ``HERMES_SKIP_ASYNC_WRAP``).
+    Always non-streaming: the sync ``_Stream`` is not an async iterator."""
+
+    def __init__(self, sync_client):
+        self._sync = sync_client
+        self.api_key = sync_client.api_key
+        self.base_url = sync_client.base_url
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+    async def create(self, **kwargs):
+        import asyncio
+        kwargs = {k: v for k, v in kwargs.items() if k not in ("stream", "stream_options")}
+        return await asyncio.to_thread(self._sync.create, **kwargs)
+
+    def cancel(self):
+        self._sync.cancel()
+
+    def close(self):
+        self._sync.close()
+
+
+Client.HERMES_ASYNC_CLIENT = AsyncClient
+
+
 class _Stream:
     """Iterator wrapper with close()/context-manager support, as Hermes' stream consumer expects."""
 
