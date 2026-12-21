@@ -1,6 +1,6 @@
 """Setup CLI for the cursor-subscription-directsdk Hermes provider.
 
-    python3 cursor_setup.py install   # private .venv + hash-pinned cursor-sdk
+    python3 cursor_setup.py install   # private venv under plugin-data + hash-pinned cursor-sdk
     python3 cursor_setup.py status    # runtime state
 
 Sign in with `hermes auth add cursor-subscription-directsdk` (Cursor's browser login; the key is

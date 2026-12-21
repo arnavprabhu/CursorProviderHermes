@@ -9,7 +9,7 @@ homepage: https://github.com/arnavprabhu/CursorProviderHermes
 tags: [model-provider, cursor, subscription, experimental]
 requires_hermes: ">=0.22.6"
 platforms: [linux, macos]
-# The Cursor SDK runs in a sidecar with its own venv (<plugin>/.venv, hash-pinned cursor-sdk).
+# The Cursor SDK runs in a sidecar with its own venv (<hermes root>/plugin-data/cursor-subscription-directsdk/.venv, hash-pinned cursor-sdk).
 python_runtime: external
 optional_env:
   - CURSOR_API_KEY

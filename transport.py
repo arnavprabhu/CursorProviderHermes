@@ -116,7 +116,8 @@ class Sidecar:
                 return
             if not rt.runtime_present():
                 raise CursorRuntimeMissing()
-            env = rt.clean_env({"CURSOR_SUBSCRIPTION_WORKDIR": self.workdir})
+            env = rt.clean_env({"CURSOR_SUBSCRIPTION_WORKDIR": self.workdir,
+                                 "CURSOR_SUBSCRIPTION_PYTHON": str(rt.venv_python())})
             self.proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
                                          env=env, start_new_session=True)
