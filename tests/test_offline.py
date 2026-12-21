@@ -289,6 +289,34 @@ class ProfileTests(unittest.TestCase):
         self.assertIs(transport.get_sidecar(a.command, a.workdir), sa)
 
 
+class AsyncClientTests(unittest.TestCase):
+    """Hermes' async auxiliary path (vision_analyze, compression, titles) awaits
+    ``client.chat.completions.create``; it must get an awaitable, not the sync response."""
+
+    def test_hermes_finds_the_async_view(self):
+        self.assertIs(getattr(transport.Client, "HERMES_ASYNC_CLIENT", None), transport.AsyncClient)
+
+    def test_async_create_runs_sync_create_off_the_loop_without_streaming(self):
+        import asyncio
+        import threading
+        client = transport.Client(api_key="k")
+        seen = {}
+
+        def fake_create(**kwargs):
+            seen["kwargs"], seen["thread"] = kwargs, threading.current_thread()
+            return "response"
+
+        client.create = fake_create
+        aclient = transport.AsyncClient(client)
+        result = asyncio.run(aclient.chat.completions.create(
+            model="composer-2.5", messages=[{"role": "user", "content": "hi"}],
+            stream=True, stream_options={"include_usage": True}))
+        self.assertEqual(result, "response")
+        self.assertEqual(seen["kwargs"], {"model": "composer-2.5", "messages": [{"role": "user", "content": "hi"}]})
+        self.assertIsNot(seen["thread"], threading.main_thread())
+        self.assertEqual((aclient.api_key, aclient.base_url), (client.api_key, client.base_url))
+
+
 try:
     import cursor_sdk  # noqa: F401  (present in the plugin venv: .venv/bin/python -I -m unittest ...)
 except ImportError:

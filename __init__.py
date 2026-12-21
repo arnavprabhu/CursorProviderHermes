@@ -202,6 +202,9 @@ profile = CursorSubscriptionProfile(
 )
 # Attribute assignment keeps the plugin loadable on hosts predating the field.
 profile.supports_streaming = True
+# transport.py flattens images inside tool results to "[image]" text, so Hermes must not hand
+# vision_analyze pixels back as a tool result; it routes them through an auxiliary user message.
+profile.supports_vision_tool_messages = False
 register_provider(profile)
 
 if not rt.runtime_present():
