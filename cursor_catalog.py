@@ -179,3 +179,32 @@ def model_ids(rows=None):
     rows = rows if rows is not None else load_cached()
     ids = [hermes_id(row["id"]) for row in rows or () if isinstance(row, dict) and row.get("id")]
     return sorted(ids, key=lambda i: i != AUTO_ID)
+
+
+# Cursor's models.list payload has no modality flags. Hermes attaches a user image only when
+# vision support resolves to true; unknown is treated as text-only, so the screenshot never
+# reaches the Cursor model. Declare the ids whose vendor catalogs, or a live Cursor SDK image
+# request, confirmed image input. Leave Auto, Composer 2, Gemini 3.1 Pro, Kimi and GLM undeclared.
+VISION_MODELS = frozenset({
+    "grok-4.7", "grok-4.6", "grok-4.5", "composer-2.5",
+    "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7",
+    "claude-opus-4-6", "claude-opus-4-5",
+    "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-sonnet-4",
+    "claude-haiku-5-5", "claude-haiku-4-5",
+    "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
+    "gpt-5.5", "gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano",
+    "gpt-5.3-codex", "gpt-5.2", "gpt-5.1",
+    "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-sol", "gpt-6.1-terra", "gpt-6-luna",
+    "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6-astra",
+    "gemini-4-neon", "gemini-4-carbon", "gemini-helium", "gemini-4-hydrogen", "gemini-4-argon",
+    "gemini-3.8-flash", "gemini-3.5-flash", "gemini-2.5-flash",
+})
+
+
+def model_capabilities():
+    """Per-model Hermes capability declarations, including picker aliases of vision models."""
+    caps = {model: {"supports_vision": True} for model in VISION_MODELS}
+    for alias, target in ALIASES.items():
+        if target in VISION_MODELS:
+            caps[alias] = {"supports_vision": True}
+    return caps

@@ -91,6 +91,18 @@ class CatalogTests(unittest.TestCase):
         # Never the bare sentinel Hermes' auxiliary client treats as "inherit / auto-detect".
         self.assertNotIn("auto", ids + list(catalog.FALLBACK_MODELS))
 
+    def test_vision_models_are_declared_for_hermes_image_routing(self):
+        caps = catalog.model_capabilities()
+        self.assertEqual(caps["grok-4.7"], {"supports_vision": True})
+        self.assertEqual(caps["grok"], {"supports_vision": True})
+        self.assertEqual(caps["composer-2.5"], {"supports_vision": True})
+        self.assertEqual(caps["composer"], {"supports_vision": True})
+        self.assertEqual(caps["gemini-4-neon"], {"supports_vision": True})
+        self.assertNotIn("cursor-auto", caps)
+        self.assertNotIn("auto", caps)
+        self.assertNotIn("gemini-3.1-pro", caps)
+        self.assertNotIn("glm-5.2", caps)
+
 
 def call(cid, name, args):
     return {"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
