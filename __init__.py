@@ -196,6 +196,7 @@ profile = CursorSubscriptionProfile(
     default_aux_model="composer-2.5",
     fallback_models=catalog.FALLBACK_MODELS,
     model_aliases=dict(ALIASES),
+    model_capabilities=catalog.model_capabilities(),
     classify_api_error=classify_api_error,
     auth_handler=_auth_handler,
     model_setup_flow=_model_setup_flow,

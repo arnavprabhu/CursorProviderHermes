@@ -177,7 +177,12 @@ hermes chat --provider cursor-subscription-directsdk -m cursor-auto -q 'Reply wi
   with the same call ID. The plugin dedupes by call ID, so the tool still runs once in Hermes.
   Verified with 400 s and 600 s tools.
 * **Images:** base64 images in user messages go to the model natively. Images inside tool results
-  are passed as `[image]` text (use Hermes' `vision_analyze`).
+  are passed as `[image]` text (use Hermes' `vision_analyze`). Hermes attaches a user image only
+  when the active model is declared vision-capable. Cursor's model list has no image flags, so this
+  plugin looks each id up in the first-party models.dev catalog (`grok` in xAI, `claude` in
+  Anthropic, `gpt` in OpenAI, and so on) and also declares Composer 2.5, which a live SDK image
+  request confirmed. Auto and models with no confirmed image input stay undeclared, so Hermes
+  describes those images through `vision_analyze`.
 * **Structured output** (`response_format`) is instruction-based; Hermes validates the reply.
   `temperature`, `top_p`, `stop` and `max_tokens` are ignored (Cursor does not expose them).
 * **Replay is a text transcript.** After a history rewrite the new agent sees earlier turns as text,

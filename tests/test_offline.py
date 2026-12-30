@@ -91,6 +91,54 @@ class CatalogTests(unittest.TestCase):
         # Never the bare sentinel Hermes' auxiliary client treats as "inherit / auto-detect".
         self.assertNotIn("auto", ids + list(catalog.FALLBACK_MODELS))
 
+    def _write_models_dev(self, registry):
+        path = Path(os.environ["HERMES_HOME"]) / "models_dev_cache.json"
+        path.write_text(json.dumps(registry), encoding="utf-8")
+
+    def test_vision_models_are_declared_for_hermes_image_routing(self):
+        # Cursor's own catalog has no modality flags, so vision comes from the first-party
+        # models.dev vendor plus the one Cursor-only model a live image request confirmed.
+        self._write_models_dev({
+            "xai": {"models": {"grok-4.7": {"modalities": {"input": ["text", "image"]}}}},
+            "google": {"models": {
+                "gemini-4-neon": {"modalities": {"input": ["text", "image"]}},
+                "gemini-3.1-pro-preview": {"modalities": {"input": ["text", "image"]}},
+            }},
+            "moonshotai": {"models": {"kimi-k3": {"modalities": {"input": ["text", "image"]}}}},
+            "zai": {"models": {
+                "glm-5.2": {"modalities": {"input": ["text"]}},
+                "glm-5.3-flash": {"modalities": {"input": ["text", "image"]}},
+            }},
+            "meta": {"models": {"muse-spark-1.3": {"modalities": {"input": ["text", "image"]}}}},
+        })
+        caps = catalog.model_capabilities()
+        self.assertEqual(caps["grok-4.7"], {"supports_vision": True})
+        self.assertEqual(caps["grok"], {"supports_vision": True})
+        self.assertEqual(caps["composer-2.5"], {"supports_vision": True})
+        self.assertEqual(caps["composer"], {"supports_vision": True})
+        self.assertEqual(caps["gemini-4-neon"], {"supports_vision": True})
+        self.assertEqual(caps.get("gemini-3.1-pro"), {"supports_vision": True})
+        self.assertEqual(caps.get("kimi-k3"), {"supports_vision": True})
+        self.assertEqual(caps.get("glm-5p3-flash"), {"supports_vision": True})
+        self.assertEqual(caps.get("muse-spark-1.3"), {"supports_vision": True})
+        self.assertNotIn("cursor-auto", caps)
+        self.assertNotIn("auto", caps)
+        self.assertNotIn("composer-2", caps)
+        self.assertNotIn("glm-5.2", caps)
+
+    def test_vision_falls_back_to_live_confirmed_models_without_models_dev(self):
+        path = Path(os.environ["HERMES_HOME"]) / "models_dev_cache.json"
+        if path.exists():
+            path.unlink()
+        caps = catalog.model_capabilities()
+        self.assertEqual(caps["composer-2.5"], {"supports_vision": True})
+        self.assertEqual(caps["composer"], {"supports_vision": True})
+        self.assertNotIn("cursor-auto", caps)
+        # CI has no Hermes and no models.dev cache, so Grok stays undeclared. A Hermes
+        # interpreter may still fill the catalog from its own models.dev fetch.
+        if not catalog._models_dev_registry():
+            self.assertNotIn("grok-4.7", caps)
+
 
 def call(cid, name, args):
     return {"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}

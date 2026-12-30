@@ -9,8 +9,10 @@ can be pinned in the id after ``@``: ``claude-opus-5-5@context=1m,fast=true``.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
+from pathlib import Path
 
 try:
     from . import cursor_runtime as rt
@@ -179,3 +181,196 @@ def model_ids(rows=None):
     rows = rows if rows is not None else load_cached()
     ids = [hermes_id(row["id"]) for row in rows or () if isinstance(row, dict) and row.get("id")]
     return sorted(ids, key=lambda i: i != AUTO_ID)
+
+
+# Cursor's models.list payload has no modality flags. Hermes attaches a user image only when
+# vision support resolves to true; unknown is treated as text-only, so the screenshot never
+# reaches the Cursor model. Look each Cursor id up in the first-party models.dev vendor.
+# Composer 2.5 is absent from that catalog and was confirmed by a live Cursor SDK image request.
+LIVE_VISION_MODELS = frozenset({"composer-2.5"})
+_AUTO_IDS = frozenset({AUTO_ID, "auto", CURSOR_AUTO_ID, "default"})
+_VENDOR_PREFIXES = (
+    ("grok-", "xai"),
+    ("claude-", "anthropic"),
+    ("gpt-", "openai"),
+    ("gemini-", "google"),
+    ("kimi-", "moonshotai"),
+    ("glm-", "zai"),
+    ("muse-", "meta"),
+    ("deepseek-", "deepseek"),
+)
+# Hermes provider ids that resolve to the same first-party catalogs. Kimi is omitted:
+# Hermes maps it to kimi-for-coding, which does not list the moonshotai models Cursor serves.
+_HERMES_PROVIDER = {
+    "xai": "xai",
+    "anthropic": "anthropic",
+    "openai": "openai",
+    "google": "google",
+    "zai": "zai",
+    "meta": "meta",
+    "deepseek": "deepseek",
+}
+_models_dev_memo = {"key": None, "data": None}
+_GLM_P_VERSION = re.compile(r"(\d)p(\d)")
+
+
+def _hermes_home():
+    try:
+        from hermes_constants import get_hermes_home
+        return Path(get_hermes_home())
+    except Exception:  # noqa: BLE001 - standalone tests have no Hermes install
+        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+
+
+def _models_dev_registry():
+    """models.dev JSON keyed by vendor. Cache file first, then Hermes fetch if available."""
+    path = _hermes_home() / "models_dev_cache.json"
+    try:
+        stat = path.stat()
+    except OSError:
+        stat = None
+    if stat is not None:
+        key = (str(path), stat.st_mtime, stat.st_size)
+        if _models_dev_memo["key"] == key and isinstance(_models_dev_memo["data"], dict):
+            return _models_dev_memo["data"]
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+        if isinstance(data, dict) and data:
+            _models_dev_memo.update(key=key, data=data)
+            return data
+    try:
+        from agent.models_dev import fetch_models_dev
+        data = fetch_models_dev(allow_network=True)
+    except Exception:  # noqa: BLE001 - offline tests and hosts without Hermes
+        data = None
+    if isinstance(data, dict) and data:
+        _models_dev_memo.update(key=("fetch",), data=data)
+        return data
+    _models_dev_memo.update(key=None, data={})
+    return {}
+
+
+def _vendor_for(model_id):
+    low = (model_id or "").lower()
+    for prefix, vendor in _VENDOR_PREFIXES:
+        if low.startswith(prefix):
+            return vendor
+    return None
+
+
+def _catalog_slugs(model_id):
+    """Cursor spellings that still mean the same first-party catalog id."""
+    slugs = [model_id]
+    repaired = _GLM_P_VERSION.sub(r"\1.\2", model_id) if model_id.startswith("glm-") else model_id
+    if repaired not in slugs:
+        slugs.append(repaired)
+    if model_id.startswith("gemini-") and not model_id.endswith("-preview"):
+        slugs.append(model_id + "-preview")
+    return slugs
+
+
+def _entry_supports_vision(entry):
+    if not isinstance(entry, dict):
+        return None
+    modalities = entry.get("modalities")
+    inputs = modalities.get("input") if isinstance(modalities, dict) else None
+    if isinstance(inputs, list):
+        return "image" in inputs
+    if "attachment" in entry:
+        return bool(entry.get("attachment"))
+    return None
+
+
+def _catalog_entry(models, slug):
+    if slug in models:
+        return models[slug]
+    low = slug.lower()
+    for key, entry in models.items():
+        if str(key).lower() == low:
+            return entry
+    return None
+
+
+def _catalog_supports_vision(model_id):
+    vendor = _vendor_for(model_id)
+    if not vendor:
+        return None
+    provider = _models_dev_registry().get(vendor)
+    models = provider.get("models") if isinstance(provider, dict) else None
+    if isinstance(models, dict):
+        for slug in _catalog_slugs(model_id):
+            verdict = _entry_supports_vision(_catalog_entry(models, slug))
+            if verdict is not None:
+                return verdict
+    return _hermes_supports_vision(vendor, model_id)
+
+
+def _hermes_supports_vision(vendor, model_id):
+    """Hermes fill-gaps, such as a Claude slug models.dev has not indexed yet."""
+    provider = _HERMES_PROVIDER.get(vendor)
+    if not provider:
+        return None
+    try:
+        from agent.models_dev import get_model_capabilities
+    except ImportError:
+        return None
+    for slug in _catalog_slugs(model_id):
+        try:
+            caps = get_model_capabilities(provider, slug, allow_network=True)
+        except Exception:  # noqa: BLE001 - a catalog miss must stay undeclared
+            return None
+        if caps is not None and caps.supports_vision is not None:
+            return caps.supports_vision
+    return None
+
+
+def supports_vision(model):
+    """True only when a live probe or the first-party catalog confirms image input."""
+    raw = (model or "").strip()
+    if not raw or raw in _AUTO_IDS:
+        return False
+    base, _pins = split_model(raw)
+    if base in _AUTO_IDS or base == CURSOR_AUTO_ID:
+        return False
+    if base in LIVE_VISION_MODELS:
+        return True
+    return _catalog_supports_vision(base) is True
+
+
+class _CapabilityMap(dict):
+    """Resolve unseen Cursor ids at lookup time so a new catalog model does not need a plugin edit."""
+
+    def _resolve(self, model):
+        if dict.__contains__(self, model):
+            return dict.__getitem__(self, model)
+        if supports_vision(model):
+            declared = {"supports_vision": True}
+            dict.__setitem__(self, model, declared)
+            return declared
+        return None
+
+    def get(self, model, default=None):
+        found = self._resolve(model)
+        return default if found is None else found
+
+    def __getitem__(self, model):
+        found = self._resolve(model)
+        if found is None:
+            raise KeyError(model)
+        return found
+
+    def __contains__(self, model):
+        return self._resolve(model) is not None
+
+
+def model_capabilities():
+    """Per-model Hermes capability declarations, including picker aliases of vision models."""
+    caps = _CapabilityMap()
+    ids = set(FALLBACK_MODELS) | set(ALIASES) | set(ALIASES.values()) | set(LIVE_VISION_MODELS)
+    ids.update(model_ids() or ())
+    for model_id in ids:
+        if supports_vision(model_id):
+            dict.__setitem__(caps, model_id, {"supports_vision": True})
+    return caps
